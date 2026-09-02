@@ -126,13 +126,387 @@ points2sbl model status
 
 ## Option 3 — Google Colab
 
+points2SBL can run directly in **Google Colab** with GPU acceleration. This is a convenient option for users who do not have a local CUDA-enabled GPU.
+
+> **Python 3.13 note:** points2SBL `v0.3.1` currently declares Python `>=3.10,<3.13`, while newer Google Colab runtimes may use Python 3.13. Until Python 3.13 support is officially included in the next release, Colab users can install the current release using `--ignore-requires-python`.
+
+### 1. Enable a GPU
+
+In Google Colab, select:
+
+**Runtime → Change runtime type → Hardware accelerator → GPU**
+
+Then verify the runtime:
+
 ```python
-!pip install points2sbl
+import sys
+import torch
+
+print("Python:", sys.version)
+print("PyTorch:", torch.__version__)
+print("CUDA available:", torch.cuda.is_available())
+
+if torch.cuda.is_available():
+    print("GPU:", torch.cuda.get_device_name(0))
+```
+
+A typical GPU-enabled Colab runtime should report:
+
+```text
+CUDA available: True
+GPU: Tesla T4
+```
+
+> Colab already provides a CUDA-enabled PyTorch installation. Do not replace the Colab PyTorch build unless necessary.
+
+---
+
+### 2. Install points2SBL
+
+Install the current PyPI release:
+
+```python
+!pip install --ignore-requires-python points2sbl
+```
+
+Download and verify the released pretrained Point Transformer:
+
+```python
 !points2sbl model download
 !points2sbl model status
 ```
 
-Enable a GPU runtime in Colab before inference.
+The model is downloaded to:
+
+```text
+/content/runs/point_transformer_curated_20260327_170108/best.pt
+```
+
+> `--ignore-requires-python` is a temporary workaround for points2SBL `v0.3.1` on Python 3.13. It can be removed after a points2SBL release officially declares Python 3.13 support.
+
+---
+
+### 3. Mount Google Drive
+
+Mount Google Drive so points2SBL can access your LAS/LAZ files:
+
+```python
+from google.colab import drive
+
+drive.mount("/content/drive")
+```
+
+Your main Google Drive directory will normally be:
+
+```text
+/content/drive/MyDrive/
+```
+
+For example, if your point cloud is:
+
+```text
+MyDrive/forest_plot.las
+```
+
+its Colab path is:
+
+```text
+/content/drive/MyDrive/forest_plot.las
+```
+
+---
+
+### 4. Download the points2SBL configuration
+
+The PyPI installation provides the executable package. Clone the repository to obtain the standard configuration files and examples:
+
+```python
+!git clone -q https://github.com/nadeemfareed/points2SBL.git /content/points2SBL
+```
+
+Define the model and configuration paths:
+
+```python
+CFG = "/content/points2SBL/configs/point_transformer.yaml"
+CKPT = "/content/runs/point_transformer_curated_20260327_170108/best.pt"
+
+print("Config:", CFG)
+print("Model :", CKPT)
+```
+
+---
+
+### 5. Select an input LAS/LAZ file
+
+Set the input and output paths.
+
+Example:
+
+```python
+INPUT = "/content/drive/MyDrive/forest_plot.las"
+OUTPUT = "/content/drive/MyDrive/forest_plot_points2SBL.las"
+
+print("Input :", INPUT)
+print("Output:", OUTPUT)
+```
+
+Check that the input exists:
+
+```python
+from pathlib import Path
+
+assert Path(INPUT).exists(), f"Input file not found: {INPUT}"
+print("Input file found.")
+```
+
+---
+
+### 6. Run forest-plot inference
+
+For a forest plot or multi-tree point cloud where existing ground points use LAS `Classification = 2`:
+
+```python
+!points2sbl predict \
+  --input_type plot \
+  --mode full \
+  --config "$CFG" \
+  --ckpt "$CKPT" \
+  --in_las "$INPUT" \
+  --out_las "$OUTPUT" \
+  --device cuda \
+  --geom_cache all \
+  --progress tiles
+```
+
+The classified LAS file will be written directly to Google Drive.
+
+---
+
+### 7. Individual-tree inference
+
+For an isolated individual tree without ground, use `single_tree`:
+
+```python
+INPUT = "/content/drive/MyDrive/tree_001.las"
+OUTPUT = "/content/drive/MyDrive/tree_001_points2SBL.las"
+```
+
+Then run:
+
+```python
+!points2sbl predict \
+  --input_type single_tree \
+  --mode full \
+  --config "$CFG" \
+  --ckpt "$CKPT" \
+  --in_las "$INPUT" \
+  --out_las "$OUTPUT" \
+  --device cuda \
+  --geom_cache all \
+  --progress tiles
+```
+
+For individual trees, points2SBL automatically selects an appropriate tile size from the XY extent of the tree.
+
+---
+
+### 8. Higher-quality multi-vote inference
+
+For higher-quality prediction when additional processing time is acceptable:
+
+```python
+!points2sbl predict \
+  --input_type plot \
+  --mode full \
+  --config "$CFG" \
+  --ckpt "$CKPT" \
+  --in_las "$INPUT" \
+  --out_las "$OUTPUT" \
+  --device cuda \
+  --votes 8 \
+  --vote_mode hybrid8 \
+  --vote_weight confidence \
+  --geom_cache all \
+  --progress tiles
+```
+
+Multi-vote inference evaluates the point cloud using multiple spatial layouts and aggregates the predictions.
+
+---
+
+### Output classes
+
+For plot-level processing, points2SBL uses:
+
+| LAS Classification | Semantic class |
+| -----------------: | -------------- |
+|                `0` | Wood           |
+|                `1` | Leaf / needle  |
+|                `2` | Ground         |
+
+Existing class-2 ground points are preserved during plot-level wood–leaf inference.
+
+The output also contains prediction information including:
+
+* `pred_class`
+* `pred_leaf_prob`
+* inference diagnostics in the JSON sidecar
+
+---
+
+### Large point clouds
+
+For large LAS/LAZ files, Google Drive I/O may become a bottleneck. Copying the input to Colab's local storage before inference can improve performance:
+
+```python
+import shutil
+from pathlib import Path
+
+DRIVE_INPUT = "/content/drive/MyDrive/forest_plot.las"
+LOCAL_INPUT = "/content/forest_plot.las"
+LOCAL_OUTPUT = "/content/forest_plot_points2SBL.las"
+DRIVE_OUTPUT = "/content/drive/MyDrive/forest_plot_points2SBL.las"
+
+shutil.copy2(DRIVE_INPUT, LOCAL_INPUT)
+
+print("Copied input to local Colab storage.")
+```
+
+Run inference locally:
+
+```python
+!points2sbl predict \
+  --input_type plot \
+  --mode full \
+  --config "$CFG" \
+  --ckpt "$CKPT" \
+  --in_las "$LOCAL_INPUT" \
+  --out_las "$LOCAL_OUTPUT" \
+  --device cuda \
+  --geom_cache all \
+  --progress tiles
+```
+
+Then copy the completed result back to Google Drive:
+
+```python
+shutil.copy2(LOCAL_OUTPUT, DRIVE_OUTPUT)
+
+print("Saved:", DRIVE_OUTPUT)
+```
+
+---
+
+### GPU memory
+
+If a large point cloud exceeds the available GPU memory, reduce the inference batch size:
+
+```text
+--batch_blocks 8
+```
+
+If necessary:
+
+```text
+--batch_blocks 4
+```
+
+For example:
+
+```python
+!points2sbl predict \
+  --input_type plot \
+  --mode full \
+  --config "$CFG" \
+  --ckpt "$CKPT" \
+  --in_las "$INPUT" \
+  --out_las "$OUTPUT" \
+  --device cuda \
+  --batch_blocks 4 \
+  --geom_cache all \
+  --progress tiles
+```
+
+---
+
+### Troubleshooting
+
+Check the installation:
+
+```python
+!points2sbl --help
+!points2sbl model status
+```
+
+Check the available inference options:
+
+```python
+!points2sbl predict --help
+```
+
+Check CUDA:
+
+```python
+import torch
+
+print("PyTorch:", torch.__version__)
+print("CUDA version:", torch.version.cuda)
+print("CUDA available:", torch.cuda.is_available())
+
+if torch.cuda.is_available():
+    print("GPU:", torch.cuda.get_device_name(0))
+```
+
+Download the pretrained model again if necessary:
+
+```python
+!points2sbl model download --force
+```
+
+### Quick Colab workflow
+
+For experienced users, the complete workflow is:
+
+```python
+# Install points2SBL
+!pip install --ignore-requires-python points2sbl
+
+# Download pretrained model
+!points2sbl model download
+
+# Obtain configuration files
+!git clone -q https://github.com/nadeemfareed/points2SBL.git /content/points2SBL
+```
+
+```python
+# Mount Google Drive
+from google.colab import drive
+drive.mount("/content/drive")
+```
+
+```python
+# Set paths
+CFG = "/content/points2SBL/configs/point_transformer.yaml"
+CKPT = "/content/runs/point_transformer_curated_20260327_170108/best.pt"
+
+INPUT = "/content/drive/MyDrive/forest_plot.las"
+OUTPUT = "/content/drive/MyDrive/forest_plot_points2SBL.las"
+```
+
+```python
+# Run inference
+!points2sbl predict \
+  --input_type plot \
+  --mode full \
+  --config "$CFG" \
+  --ckpt "$CKPT" \
+  --in_las "$INPUT" \
+  --out_las "$OUTPUT" \
+  --device cuda \
+  --geom_cache all \
+  --progress tiles
+```
+
 
 ---
 
