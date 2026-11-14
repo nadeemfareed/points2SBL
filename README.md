@@ -1190,11 +1190,7 @@ If you use points2SBL, please cite the accompanying manuscript:
 
 ```bibtex
 @article{Nadeem2026points2SBL,
-  title   = {Toward Operational Wildfire Fuel Mapping: Sensor-Agnostic Deep Learning Semantic Segmentation of Terrestrial LiDAR Across Global Forest Ecosystems},
-  author  = {Nadeem, Fareed et al.},
-  journal = {Remote Sensing},
-  year    = {2026},
-  note    = {Under review}
+  title   = {Fareed, N.; Silva, C.A.; Gaskins, A.J.; Prichard, S.J.; Hudak, A.T.; Xia, J.; Alvites Diaz, C.I. From Wood–Foliar Semantics to 3D Fuel Characterization: Transferable Deep Learning for Terrestrial LiDAR Across Global Forest Ecosystems. Remote Sens. 2026, 18, 3158. https://doi.org/10.3390/rs18183158
 }
 ```
 
